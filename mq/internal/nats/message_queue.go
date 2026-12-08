@@ -29,6 +29,12 @@ type MessageQueue struct {
 	closeOnce sync.Once
 	closeDone chan struct{}
 	closeErr  error
+
+	lifecycleMu        sync.Mutex
+	closing            bool
+	nextSubscriptionID uint64
+	subscriptions      map[uint64]context.CancelFunc
+	handlers           sync.WaitGroup
 }
 
 func NewMessageQueue(logger *zap.Logger, address string) (*MessageQueue, error) {
@@ -64,6 +70,18 @@ func (m *MessageQueue) Close() error {
 // CloseContext closes the queue, forcing the connection closed if ctx expires first.
 func (m *MessageQueue) CloseContext(ctx context.Context) error {
 	m.closeOnce.Do(func() {
+		m.lifecycleMu.Lock()
+		m.closing = true
+		cancels := make([]context.CancelFunc, 0, len(m.subscriptions))
+		for _, cancel := range m.subscriptions {
+			cancels = append(cancels, cancel)
+		}
+		m.lifecycleMu.Unlock()
+
+		for _, cancel := range cancels {
+			cancel()
+		}
+
 		m.closeDone = make(chan struct{})
 		go func() {
 			m.closeErr = m.closeResources()
@@ -84,6 +102,7 @@ func (m *MessageQueue) CloseContext(ctx context.Context) error {
 
 func (m *MessageQueue) closeResources() error {
 	var errs []error
+	m.handlers.Wait()
 	if m.subscribe != nil {
 		if err := m.subscribe.Close(); err != nil {
 			errs = append(errs, err)
@@ -146,14 +165,39 @@ func (m *MessageQueue) Subscribe(
 	topic = common.NamespaceTopic(topic)
 
 	subCtx, cancel := context.WithCancel(ctx)
+	m.lifecycleMu.Lock()
+	if m.closing {
+		m.lifecycleMu.Unlock()
+		cancel()
+		return nil, errors.New("NATS message queue is closing")
+	}
+	m.nextSubscriptionID++
+	id := m.nextSubscriptionID
+	if m.subscriptions == nil {
+		m.subscriptions = make(map[uint64]context.CancelFunc)
+	}
+	m.subscriptions[id] = cancel
+	m.handlers.Add(1)
+	m.lifecycleMu.Unlock()
+
 	msgChan, err := m.subscribe.Subscribe(subCtx, topic)
 	if err != nil {
 		cancel()
+		m.lifecycleMu.Lock()
+		delete(m.subscriptions, id)
+		m.lifecycleMu.Unlock()
+		m.handlers.Done()
 		return nil, err
 	}
 
 	sub := subscription.NewCancelSubscription(cancel)
 	go func() {
+		defer m.handlers.Done()
+		defer func() {
+			m.lifecycleMu.Lock()
+			delete(m.subscriptions, id)
+			m.lifecycleMu.Unlock()
+		}()
 		defer sub.Unsubscribe()
 		for msg := range msgChan {
 			ms := message2.Msg2Message(topic, msg)
