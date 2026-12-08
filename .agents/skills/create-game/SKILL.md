@@ -31,7 +31,7 @@ go run ./cmd/moke new \
   --preset <game|core|local-worker>
 ```
 
-`--module` may be omitted to use `example.com/<name>`. For the `game` preset, add `--with-platform` only when requested. The CLI uses this checkout of moke-kit, resolves dependencies, generates API code, and runs `go test ./...`; if a required tool or validation fails, report the error rather than claiming success.
+`--module` may be omitted to use `example.com/<name>`. For the `game` preset, add `--with-platform` only when requested. The CLI uses this checkout of moke-kit, resolves dependencies, and runs `go test ./...`; only the `game` preset also generates API code with Buf. If a required tool or validation fails, report the error rather than claiming success.
 
 ## 2) Run (only when requested)
 
