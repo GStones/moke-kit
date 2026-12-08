@@ -29,7 +29,9 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 || args[0] != "new" {
-		printUsage(stderr)
+		if err := printUsage(stderr); err != nil {
+			return fmt.Errorf("writing usage: %w", err)
+		}
 		return errors.New("expected command: new")
 	}
 
@@ -54,7 +56,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	if *modulePath == "" {
 		*modulePath = "example.com/" + *name
-		fmt.Fprintf(stderr, "Using default Go module path %q; set --module to customize it.\n", *modulePath)
+		if _, err := fmt.Fprintf(stderr, "Using default Go module path %q; set --module to customize it.\n", *modulePath); err != nil {
+			return fmt.Errorf("writing default module notice: %w", err)
+		}
 	}
 	if !validModulePath(*modulePath) {
 		return fmt.Errorf("invalid Go module path %q", *modulePath)
@@ -108,12 +112,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("validating generated project: %w", err)
 		}
 	}
-	fmt.Fprintf(stdout, "\nValidation passed (go test ./...): %s\n", out)
+	if _, err := fmt.Fprintf(stdout, "\nValidation passed (go test ./...): %s\n", out); err != nil {
+		return fmt.Errorf("writing validation result: %w", err)
+	}
 	return nil
 }
 
-func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Create a project from a validated moke-kit preset.
+func printUsage(w io.Writer) error {
+	_, err := fmt.Fprintln(w, `Create a project from a validated moke-kit preset.
 
 Usage:
   go run ./cmd/moke new --name <name> [--module <go-module>] [--dir <path>] [--preset <preset>]
@@ -125,6 +131,7 @@ Presets:
 
 The generated project uses this checkout of moke-kit. Remove its local replace directive
 when switching to a released moke-kit version.`)
+	return err
 }
 
 func validModulePath(value string) bool {
