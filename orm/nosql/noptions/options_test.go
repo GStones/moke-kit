@@ -2,6 +2,7 @@ package noptions
 
 import (
 	"testing"
+	"time"
 
 	"github.com/gstones/moke-kit/orm/nerrors"
 )
@@ -23,5 +24,15 @@ func TestDefaultOptions(t *testing.T) {
 	}
 	if o.Version != NoVersion || o.AnyVersion {
 		t.Fatalf("unexpected defaults: %+v", o)
+	}
+}
+
+func TestNewOptionsReturnsOptionsAppliedBeforeError(t *testing.T) {
+	o, err := NewOptions(WithTTL(time.Minute), WithVersion(1), WithAnyVersion())
+	if err != nerrors.ErrAnyVersionConflict {
+		t.Fatalf("got error %v, want %v", err, nerrors.ErrAnyVersionConflict)
+	}
+	if o.TTL != time.Minute || o.Version != 1 || o.AnyVersion {
+		t.Fatalf("unexpected options before error: %+v", o)
 	}
 }
