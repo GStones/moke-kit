@@ -35,6 +35,14 @@ Needs on the machine: Go (see [`go.mod`](./go.mod)), [Docker](https://docs.docke
 
 Skills live under [`.agents/skills/`](./.agents/skills) ([Agent Skills](https://agentskills.io) layout). Reference apps: [moke-game/game](https://github.com/moke-game/game), [moke-game/platform](https://github.com/moke-game/platform). Version matrix: [COMPATIBILITY.md](./COMPATIBILITY.md).
 
+## Runnable examples
+
+- [`examples/full-stack`](./examples/full-stack): the batteries-included app graph.
+- [`examples/core`](./examples/core): a thin worker with lifecycle hooks and no server or database.
+- [`examples/local-worker`](./examples/local-worker): compose `fxmain.Core`, the MQ router, and the in-process queue; no external broker is required.
+
+Run an example with `go run ./examples/full-stack`, `go run ./examples/core`, or `go run ./examples/local-worker`. Stop with Ctrl+C to exercise Fx shutdown hooks. CI compiles these examples as part of `go test ./...`.
+
 ## Next steps
 
 - Add RPCs — ask your AI / [`add-game-rpc`](./.agents/skills/add-game-rpc/SKILL.md)

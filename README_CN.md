@@ -35,6 +35,14 @@
 
 Skill 位于 [`.agents/skills/`](./.agents/skills)（[Agent Skills](https://agentskills.io) 标准布局）。参考项目：[moke-game/game](https://github.com/moke-game/game)、[moke-game/platform](https://github.com/moke-game/platform)。版本矩阵：[COMPATIBILITY.md](./COMPATIBILITY.md)。
 
+## 可运行示例
+
+- [`examples/full-stack`](./examples/full-stack)：默认的全量应用模块图。
+- [`examples/core`](./examples/core)：不启用服务器或数据库的精简 worker，展示 Fx 生命周期钩子。
+- [`examples/local-worker`](./examples/local-worker)：组合 `fxmain.Core`、MQ 路由和进程内队列，无需外部 broker。
+
+可运行 `go run ./examples/full-stack`、`go run ./examples/core` 或 `go run ./examples/local-worker`。按 Ctrl+C 退出可观察 Fx 关闭钩子。CI 会通过 `go test ./...` 编译这些示例。
+
 ## 接下来
 
 - 加 RPC — 让 AI 执行 / [`add-game-rpc`](./.agents/skills/add-game-rpc/SKILL.md)
