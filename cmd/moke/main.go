@@ -210,7 +210,7 @@ func generateExample(root, out, name, modulePath, preset string) error {
 	if err != nil {
 		return err
 	}
-	goVersion := "1.27.0"
+	goVersion := "1.27.4"
 	for _, line := range strings.Split(string(goMod), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == "go" {
