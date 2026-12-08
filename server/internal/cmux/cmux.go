@@ -42,32 +42,33 @@ type ConnectionMux struct {
 
 // GrpcListener returns the grpc listener from the connection mux.
 func (cm *ConnectionMux) GrpcListener() (net.Listener, error) {
-	if cm.mux == nil {
-		if err := cm.init(); err != nil {
-			return nil, err
-		}
+	if err := cm.ensureInitialized(); err != nil {
+		return nil, err
 	}
 	return cm.mux.MatchWithWriters(grpcMatchWriter), nil
 }
 
 // WSListener returns the websocket listener from the connection mux.
 func (cm *ConnectionMux) WSListener() (net.Listener, error) {
-	if cm.mux == nil {
-		if err := cm.init(); err != nil {
-			return nil, err
-		}
+	if err := cm.ensureInitialized(); err != nil {
+		return nil, err
 	}
 	return cm.mux.Match(wsl), nil
 }
 
 // HTTPListener returns the http listener from the connection mux.
 func (cm *ConnectionMux) HTTPListener() (listener net.Listener, err error) {
-	if cm.mux == nil {
-		if err := cm.init(); err != nil {
-			return nil, err
-		}
+	if err := cm.ensureInitialized(); err != nil {
+		return nil, err
 	}
 	return cm.mux.Match(httpMatcher), nil
+}
+
+func (cm *ConnectionMux) ensureInitialized() error {
+	if cm.mux != nil {
+		return nil
+	}
+	return cm.init()
 }
 
 func (cm *ConnectionMux) init() error {
