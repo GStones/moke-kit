@@ -12,12 +12,15 @@ import (
 	"go.uber.org/fx"
 )
 
+// Leave time for the NATS subscriber's 30-second in-flight message drain.
+const appStopTimeout = 35 * time.Second
+
 func appRun(base fx.Option, opts ...fx.Option) error {
 	app := internal.NewApp(base, fx.Options(opts...))
 	if err := app.Run(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), appStopTimeout)
 	defer cancel()
 	if err := app.Stop(ctx); err != nil {
 		return err
