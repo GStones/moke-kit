@@ -127,6 +127,9 @@ func (m *MessageQueue) closeResources() error {
 					break
 				}
 			}
+			if err := m.subConn.LastError(); errors.Is(err, nats.ErrDrainTimeout) {
+				errs = append(errs, err)
+			}
 		}
 		m.subConn.RemoveStatusListener(status)
 	} else if m.subscribe != nil {
@@ -237,9 +240,7 @@ func (m *MessageQueue) Subscribe(
 	}
 
 	sub := subscription.NewCancelSubscription(cancel)
-	handlerDone := make(chan struct{})
 	go func() {
-		defer close(handlerDone)
 		defer m.handlers.Done()
 		defer func() {
 			m.lifecycleMu.Lock()
@@ -258,9 +259,11 @@ func (m *MessageQueue) Subscribe(
 	}()
 
 	if m.subConn != nil {
-		if err := m.subConn.Flush(); err != nil {
+		flushCtx, cancelFlush := context.WithTimeout(subCtx, 10*time.Second)
+		err := m.subConn.FlushWithContext(flushCtx)
+		cancelFlush()
+		if err != nil {
 			cancel()
-			<-handlerDone
 			return nil, err
 		}
 	}

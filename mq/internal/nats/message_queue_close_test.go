@@ -243,6 +243,57 @@ func TestMessageQueueCloseDrainsPendingMessagesBeforeCancellation(t *testing.T) 
 	}
 }
 
+func TestMessageQueueCloseReportsDrainTimeout(t *testing.T) {
+	address, shutdown := startTestNATS(t)
+	defer shutdown()
+
+	queue, err := NewMessageQueue(zap.NewNop(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue.subConn.Opts.DrainTimeout = 20 * time.Millisecond
+
+	handlerStarted := make(chan struct{})
+	releaseHandler := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseHandler) }) }
+	defer release()
+	_, err = queue.Subscribe(context.Background(), "drain-timeout", func(miface.Message, error) common.ConsumptionCode {
+		close(handlerStarted)
+		<-releaseHandler
+		return common.ConsumeAck
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Publish("drain-timeout", miface.WithBytes([]byte("blocked"))); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-handlerStarted:
+	case <-time.After(time.Second):
+		t.Fatal("message handler did not start")
+	}
+
+	closed := queue.subConn.StatusChanged(natsclient.CLOSED)
+	defer queue.subConn.RemoveStatusListener(closed)
+	closeDone := make(chan error, 1)
+	go func() {
+		closeDone <- queue.CloseContext(context.Background())
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		queue.subConn.Close()
+		t.Fatal("subscriber connection did not close after drain timeout")
+	}
+
+	release()
+	if err := <-closeDone; !errors.Is(err, natsclient.ErrDrainTimeout) {
+		t.Fatalf("CloseContext() error = %v, want %v", err, natsclient.ErrDrainTimeout)
+	}
+}
+
 func TestSubscribeConsumesMessagesWhileFlushingSubscription(t *testing.T) {
 	address, shutdown := startTestNATS(t)
 	defer shutdown()
@@ -314,5 +365,69 @@ func TestSubscribeConsumesMessagesWhileFlushingSubscription(t *testing.T) {
 	}
 	if err := sub.Unsubscribe(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSubscribeFlushHonorsContextCancellation(t *testing.T) {
+	address, shutdownServer := startTestNATS(t)
+	var serverShutdown sync.Once
+	shutdown := func() { serverShutdown.Do(shutdownServer) }
+	defer shutdown()
+
+	queue, err := NewMessageQueue(zap.NewNop(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		queue.subConn.Close()
+		queue.conn.Close()
+	}()
+
+	gated := &gatedNatsSubscriber{
+		Subscriber: queue.subscribe,
+		started:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(gated.release) }) }
+	defer release()
+	queue.subscribe = gated
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := queue.Subscribe(ctx, "flush-cancel", func(miface.Message, error) common.ConsumptionCode {
+			return common.ConsumeAck
+		})
+		result <- err
+	}()
+
+	select {
+	case <-gated.started:
+	case <-time.After(time.Second):
+		t.Fatal("Watermill subscription did not start")
+	}
+	if err := queue.subConn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	shutdown()
+	deadline := time.Now().Add(time.Second)
+	for !queue.subConn.IsReconnecting() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !queue.subConn.IsReconnecting() {
+		t.Fatal("subscriber connection did not enter reconnecting state")
+	}
+
+	cancel()
+	release()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Subscribe() error = %v, want context cancellation", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		queue.subConn.Close()
+		t.Fatal("Subscribe() ignored context cancellation during flush")
 	}
 }
