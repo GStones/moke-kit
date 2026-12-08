@@ -1,6 +1,9 @@
 package mfx
 
 import (
+	"context"
+	"errors"
+
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
@@ -35,7 +38,24 @@ func CreateNatsModule(l *zap.Logger, s SettingsParams) (NatsResult, error) {
 
 // NatsModule is the module for nats message queue
 var NatsModule = fx.Provide(
-	func(l *zap.Logger, s SettingsParams) (NatsResult, error) {
-		return CreateNatsModule(l, s)
+	func(lc fx.Lifecycle, l *zap.Logger, s SettingsParams) (NatsResult, error) {
+		out, err := CreateNatsModule(l, s)
+		if err != nil {
+			return out, err
+		}
+		closer, ok := out.NatsMQ.(interface{ Close() error })
+		if !ok {
+			return out, errors.New("NATS message queue does not support closing")
+		}
+		registerNatsQueueShutdown(lc, closer)
+		return out, nil
 	},
 )
+
+func registerNatsQueueShutdown(lc fx.Lifecycle, queue interface{ Close() error }) {
+	lc.Append(fx.Hook{
+		OnStop: func(context.Context) error {
+			return queue.Close()
+		},
+	})
+}

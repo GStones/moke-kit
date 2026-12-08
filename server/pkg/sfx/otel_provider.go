@@ -103,6 +103,19 @@ func initTracerProvider(appSetting AppIdentity) (*sdktrace.TracerProvider, error
 	if err != nil {
 		return nil, err
 	}
+	tp, err := newTracerProvider(appSetting, exporter)
+	if err != nil {
+		return nil, err
+	}
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+	return tp, nil
+}
+
+func newTracerProvider(
+	appSetting AppIdentity,
+	exporter sdktrace.SpanExporter,
+) (*sdktrace.TracerProvider, error) {
 	resource, err := initResource(appSetting)
 	if err != nil {
 		return nil, err
@@ -110,12 +123,9 @@ func initTracerProvider(appSetting AppIdentity) (*sdktrace.TracerProvider, error
 	bsp := sdktrace.NewBatchSpanProcessor(exporter)
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-		sdktrace.WithBatcher(exporter),
 		sdktrace.WithResource(resource),
 		sdktrace.WithSpanProcessor(bsp),
 	)
-	otel.SetTracerProvider(tp)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	return tp, nil
 }
 func initMeterProvider(appSetting AppIdentity) (*sdkmetric.MeterProvider, error) {

@@ -160,6 +160,7 @@ func (d *DocumentBase) doUpdate(f func() bool, u func() error) error {
 			jitter := time.Duration(rand.Float64() * float64(backoff))
 			time.Sleep(backoff + jitter)
 
+			d.clear()
 			if err := d.loadFromStore(); err != nil {
 				return err
 			}

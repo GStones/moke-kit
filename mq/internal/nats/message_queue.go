@@ -2,7 +2,9 @@ package nats
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/ThreeDotsLabs/watermill"
@@ -23,6 +25,9 @@ type MessageQueue struct {
 	logger    *zap.Logger
 	subscribe message.Subscriber
 	publisher message.Publisher
+	conn      *nats.Conn
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func NewMessageQueue(logger *zap.Logger, address string) (*MessageQueue, error) {
@@ -36,17 +41,40 @@ func NewMessageQueue(logger *zap.Logger, address string) (*MessageQueue, error) 
 	); err != nil {
 		return nil, err
 	} else {
-		mq := &MessageQueue{logger: logger}
+		mq := &MessageQueue{logger: logger, conn: conn}
 		if err := mq.newSubscribe(conn); err != nil {
 			conn.Close()
 			return nil, err
 		}
 		if err := mq.newPublisher(conn); err != nil {
+			closeErr := mq.subscribe.Close()
 			conn.Close()
-			return nil, err
+			return nil, errors.Join(err, closeErr)
 		}
 		return mq, nil
 	}
+}
+
+// Close drains the subscriber before closing the publisher and shared NATS connection.
+func (m *MessageQueue) Close() error {
+	m.closeOnce.Do(func() {
+		var errs []error
+		if m.subscribe != nil {
+			if err := m.subscribe.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if m.publisher != nil {
+			if err := m.publisher.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if m.conn != nil {
+			m.conn.Close()
+		}
+		m.closeErr = errors.Join(errs...)
+	})
+	return m.closeErr
 }
 
 func (m *MessageQueue) newSubscribe(conn *nats.Conn) error {
