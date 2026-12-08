@@ -224,12 +224,9 @@ func (m *MessageQueue) Subscribe(
 	m.handlers.Add(1)
 	m.subscribeSetup.Add(1)
 	m.lifecycleMu.Unlock()
+	defer m.subscribeSetup.Done()
 
 	msgChan, err := m.subscribe.Subscribe(subCtx, topic)
-	if err == nil && m.subConn != nil {
-		err = m.subConn.Flush()
-	}
-	m.subscribeSetup.Done()
 	if err != nil {
 		cancel()
 		m.lifecycleMu.Lock()
@@ -240,7 +237,9 @@ func (m *MessageQueue) Subscribe(
 	}
 
 	sub := subscription.NewCancelSubscription(cancel)
+	handlerDone := make(chan struct{})
 	go func() {
+		defer close(handlerDone)
 		defer m.handlers.Done()
 		defer func() {
 			m.lifecycleMu.Lock()
@@ -257,6 +256,14 @@ func (m *MessageQueue) Subscribe(
 			}
 		}
 	}()
+
+	if m.subConn != nil {
+		if err := m.subConn.Flush(); err != nil {
+			cancel()
+			<-handlerDone
+			return nil, err
+		}
+	}
 	return sub, nil
 }
 

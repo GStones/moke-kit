@@ -20,6 +20,22 @@ type blockingNatsSubscriber struct {
 	release chan struct{}
 }
 
+type gatedNatsSubscriber struct {
+	watermillmessage.Subscriber
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *gatedNatsSubscriber) Subscribe(ctx context.Context, topic string) (<-chan *watermillmessage.Message, error) {
+	messages, err := s.Subscriber.Subscribe(ctx, topic)
+	if err != nil {
+		return nil, err
+	}
+	close(s.started)
+	<-s.release
+	return messages, nil
+}
+
 func (s *blockingNatsSubscriber) Subscribe(context.Context, string) (<-chan *watermillmessage.Message, error) {
 	return nil, nil
 }
@@ -224,5 +240,79 @@ func TestMessageQueueCloseDrainsPendingMessagesBeforeCancellation(t *testing.T) 
 	}
 	if err := <-closeDone; err != nil {
 		t.Fatalf("CloseContext() error = %v", err)
+	}
+}
+
+func TestSubscribeConsumesMessagesWhileFlushingSubscription(t *testing.T) {
+	address, shutdown := startTestNATS(t)
+	defer shutdown()
+
+	queue, err := NewMessageQueue(zap.NewNop(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := queue.Close(); err != nil {
+			t.Errorf("close queue: %v", err)
+		}
+	}()
+
+	gated := &gatedNatsSubscriber{
+		Subscriber: queue.subscribe,
+		started:    make(chan struct{}),
+		release:    make(chan struct{}),
+	}
+	queue.subscribe = gated
+	received := make(chan string, 1)
+	type subscribeResult struct {
+		sub miface.Subscription
+		err error
+	}
+	result := make(chan subscribeResult, 1)
+	go func() {
+		sub, err := queue.Subscribe(context.Background(), "flush-race", func(msg miface.Message, _ error) common.ConsumptionCode {
+			received <- string(msg.Data())
+			return common.ConsumeAck
+		})
+		result <- subscribeResult{sub: sub, err: err}
+	}()
+
+	select {
+	case <-gated.started:
+	case <-time.After(time.Second):
+		t.Fatal("Watermill subscription did not start")
+	}
+	if err := queue.subConn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Publish("flush-race", miface.WithBytes([]byte("ready"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	close(gated.release)
+
+	var sub miface.Subscription
+	select {
+	case got := <-result:
+		if got.err != nil {
+			t.Fatalf("Subscribe() error = %v", got.err)
+		}
+		sub = got.sub
+	case <-time.After(2 * time.Second):
+		queue.subConn.Close()
+		t.Fatal("Subscribe() did not complete its flush")
+	}
+	select {
+	case got := <-received:
+		if got != "ready" {
+			t.Fatalf("handler received %q, want ready", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("message was not consumed while subscription was being flushed")
+	}
+	if err := sub.Unsubscribe(); err != nil {
+		t.Fatal(err)
 	}
 }
