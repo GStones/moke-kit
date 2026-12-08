@@ -20,7 +20,7 @@ type Author struct {
 func (d *Author) Auth(ctx context.Context) (context.Context, error) {
 	method, _ := grpc.Method(ctx)
 	if _, ok := d.unAuthMethods[method]; ok {
-		return context.WithValue(ctx, utility.WithOutTag, true), nil
+		return context.WithValue(ctx, utility.WithoutTag, true), nil
 	}
 	token, err := auth.AuthFromMD(ctx, string(utility.TokenContextKey))
 	if err != nil {

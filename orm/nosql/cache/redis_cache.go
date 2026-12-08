@@ -29,16 +29,20 @@ func CreateRedisCache(logger *zap.Logger, client *redis.Client) *RedisCache {
 	return &RedisCache{logger, client}
 }
 
+func (c *RedisCache) hasClient() bool {
+	return c != nil && c.Client != nil
+}
+
 // GetCache gets cache
 func (c *RedisCache) GetCache(ctx context.Context, key key.Key, doc any) bool {
-	if c == nil || c.Client == nil {
+	if !c.hasClient() {
 		return false
 	}
-	if res := c.Get(ctx, key.String()); res.Err() != nil {
+	data, err := c.Get(ctx, key.String()).Bytes()
+	if err != nil {
 		return false
-	} else if data, err := res.Bytes(); err != nil {
-		return false
-	} else if err := json.Unmarshal(data, doc); err != nil {
+	}
+	if err := json.Unmarshal(data, doc); err != nil {
 		return false
 	}
 	return true
@@ -46,22 +50,24 @@ func (c *RedisCache) GetCache(ctx context.Context, key key.Key, doc any) bool {
 
 // SetCache sets cache
 func (c *RedisCache) SetCache(ctx context.Context, key key.Key, doc any, expire time.Duration) {
-	if c == nil || c.Client == nil {
+	if !c.hasClient() {
 		return
 	}
-	if data, err := json.Marshal(doc); err != nil {
+	data, err := json.Marshal(doc)
+	if err != nil {
 		return
-	} else if res := c.Set(ctx, key.String(), data, expire); res.Err() != nil {
+	}
+	if err := c.Set(ctx, key.String(), data, expire).Err(); err != nil {
 		return
 	}
 }
 
 // DeleteCache deletes cache
 func (c *RedisCache) DeleteCache(ctx context.Context, key key.Key) {
-	if c == nil || c.Client == nil {
+	if !c.hasClient() {
 		return
 	}
-	if res := c.Del(ctx, key.String()); res.Err() != nil {
+	if err := c.Del(ctx, key.String()).Err(); err != nil {
 		return
 	}
 }

@@ -23,12 +23,12 @@ jobs:
         run: go vet ./...
 
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+        run: GOTOOLCHAIN=local go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
-          version: v2.13.2
+          version: v2.15.0
           only-new-issues: true
 
       - uses: codecov/codecov-action@v3

@@ -3,6 +3,11 @@
 Use this matrix to track which `moke-kit` versions are validated with the
 reference platform and game repositories.
 
+The Go pull request workflow runs the runnable composition smoke tests under
+`examples/` as part of its repository-wide race-enabled test suite. These verify
+the kit's Core and local-MQ integration without external services; downstream
+platform and game compatibility remains recorded in the version matrix below.
+
 | moke-kit version | platform | game | Notes |
 | --- | --- | --- | --- |
 | `v1.0.5-0.20260812061322-0bee2b36f992` ([#231](https://github.com/GStones/moke-kit/pull/231)) | [platform#30](https://github.com/moke-game/platform/pull/30)/[#31](https://github.com/moke-game/platform/pull/31) | [game#26](https://github.com/moke-game/game/pull/26)/[#27](https://github.com/moke-game/game/pull/27) | create-game auth smoke/CI; DocumentBase + NATS lifecycle; compress v1.18.7 |

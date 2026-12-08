@@ -28,15 +28,15 @@ type Options struct {
 type Option func(o *Options) error
 
 // NewOptions constructs an Options struct from the provided Option closures and returns it.
-func NewOptions(opts ...Option) (options Options, err error) {
-	o := &options
-	o.Version = NoVersion
+func NewOptions(opts ...Option) (Options, error) {
+	var options Options
+	options.Version = NoVersion
 	for _, opt := range opts {
-		if err = opt(o); err != nil {
-			break
+		if err := opt(&options); err != nil {
+			return options, err
 		}
 	}
-	return
+	return options, nil
 }
 
 // WithVersion provides a Version value option. This is used when updating documents

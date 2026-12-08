@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -33,6 +34,7 @@ func init() {
 // https://github.com/soheilhy/cmux
 type ConnectionMux struct {
 	logger     *zap.Logger
+	listenerMu sync.Mutex
 	listener   net.Listener
 	mux        cmux.CMux
 	port       int32
@@ -42,32 +44,40 @@ type ConnectionMux struct {
 
 // GrpcListener returns the grpc listener from the connection mux.
 func (cm *ConnectionMux) GrpcListener() (net.Listener, error) {
-	if cm.mux == nil {
-		if err := cm.init(); err != nil {
-			return nil, err
-		}
-	}
-	return cm.mux.MatchWithWriters(grpcMatchWriter), nil
+	return cm.matchListener(func(mux cmux.CMux) net.Listener {
+		return mux.MatchWithWriters(grpcMatchWriter)
+	})
 }
 
 // WSListener returns the websocket listener from the connection mux.
 func (cm *ConnectionMux) WSListener() (net.Listener, error) {
-	if cm.mux == nil {
-		if err := cm.init(); err != nil {
-			return nil, err
-		}
-	}
-	return cm.mux.Match(wsl), nil
+	return cm.matchListener(func(mux cmux.CMux) net.Listener {
+		return mux.Match(wsl)
+	})
 }
 
 // HTTPListener returns the http listener from the connection mux.
-func (cm *ConnectionMux) HTTPListener() (listener net.Listener, err error) {
-	if cm.mux == nil {
-		if err := cm.init(); err != nil {
-			return nil, err
-		}
+func (cm *ConnectionMux) HTTPListener() (net.Listener, error) {
+	return cm.matchListener(func(mux cmux.CMux) net.Listener {
+		return mux.Match(httpMatcher)
+	})
+}
+
+func (cm *ConnectionMux) matchListener(match func(cmux.CMux) net.Listener) (net.Listener, error) {
+	cm.listenerMu.Lock()
+	defer cm.listenerMu.Unlock()
+
+	if err := cm.ensureInitialized(); err != nil {
+		return nil, err
 	}
-	return cm.mux.Match(httpMatcher), nil
+	return match(cm.mux), nil
+}
+
+func (cm *ConnectionMux) ensureInitialized() error {
+	if cm.mux != nil {
+		return nil
+	}
+	return cm.init()
 }
 
 func (cm *ConnectionMux) init() error {

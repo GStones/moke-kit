@@ -17,6 +17,7 @@ Templates live in `assets/template/`. Placeholders:
 <out>/
   go.mod
   buf.yaml
+  buf.lock                  # pinned googleapis source dependency
   buf.gen.yaml
   README.md
   .env.example                # AUTH/TLS/CORS/NATS/Mongo/Redis
@@ -42,10 +43,11 @@ Templates live in `assets/template/`. Placeholders:
 ## Preferred creation command
 
 ```bash
-.agents/skills/create-game/scripts/scaffold.sh \
-  --module github.com/acme/arena \
+go run ./cmd/moke new \
   --name arena \
-  --out ./arena
+  --module github.com/acme/arena \
+  --dir ./arena \
+  --preset game
 ```
 
-Do not use `gonew` / `moke-layout`.
+Presets: `game` (default, full game service with database and messaging), `core` (minimal Fx application), and `local-worker` (in-process queue worker). Go module requirements, the Buf source dependency, and code-generation plugin versions are pinned in the templates. The CLI owns validation and output generation; do not copy template files by hand. Do not use `gonew` / `moke-layout`.

@@ -101,7 +101,10 @@ func (d *DocumentBase) Load() error {
 		return nil
 	}
 
-	// Cache miss - load from database
+	return d.loadFromStore()
+}
+
+func (d *DocumentBase) loadFromStore() error {
 	version, err := d.DocumentStore.Get(
 		d.ctx,
 		d.Key,
@@ -157,7 +160,8 @@ func (d *DocumentBase) doUpdate(f func() bool, u func() error) error {
 			jitter := time.Duration(rand.Float64() * float64(backoff))
 			time.Sleep(backoff + jitter)
 
-			if err := d.Load(); err != nil {
+			d.clear()
+			if err := d.loadFromStore(); err != nil {
 				return err
 			}
 		}
