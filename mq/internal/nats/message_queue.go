@@ -27,6 +27,7 @@ type MessageQueue struct {
 	publisher message.Publisher
 	conn      *nats.Conn
 	closeOnce sync.Once
+	closeDone chan struct{}
 	closeErr  error
 }
 
@@ -57,24 +58,46 @@ func NewMessageQueue(logger *zap.Logger, address string) (*MessageQueue, error) 
 
 // Close drains the subscriber before closing the publisher and shared NATS connection.
 func (m *MessageQueue) Close() error {
+	return m.CloseContext(context.Background())
+}
+
+// CloseContext closes the queue, forcing the connection closed if ctx expires first.
+func (m *MessageQueue) CloseContext(ctx context.Context) error {
 	m.closeOnce.Do(func() {
-		var errs []error
-		if m.subscribe != nil {
-			if err := m.subscribe.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if m.publisher != nil {
-			if err := m.publisher.Close(); err != nil {
-				errs = append(errs, err)
-			}
-		}
+		m.closeDone = make(chan struct{})
+		go func() {
+			m.closeErr = m.closeResources()
+			close(m.closeDone)
+		}()
+	})
+
+	select {
+	case <-m.closeDone:
+		return m.closeErr
+	case <-ctx.Done():
 		if m.conn != nil {
 			m.conn.Close()
 		}
-		m.closeErr = errors.Join(errs...)
-	})
-	return m.closeErr
+		return ctx.Err()
+	}
+}
+
+func (m *MessageQueue) closeResources() error {
+	var errs []error
+	if m.subscribe != nil {
+		if err := m.subscribe.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if m.publisher != nil {
+		if err := m.publisher.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if m.conn != nil {
+		m.conn.Close()
+	}
+	return errors.Join(errs...)
 }
 
 func (m *MessageQueue) newSubscribe(conn *nats.Conn) error {

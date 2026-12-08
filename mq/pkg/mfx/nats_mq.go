@@ -43,7 +43,9 @@ var NatsModule = fx.Provide(
 		if err != nil {
 			return out, err
 		}
-		closer, ok := out.NatsMQ.(interface{ Close() error })
+		closer, ok := out.NatsMQ.(interface {
+			CloseContext(context.Context) error
+		})
 		if !ok {
 			return out, errors.New("NATS message queue does not support closing")
 		}
@@ -52,10 +54,15 @@ var NatsModule = fx.Provide(
 	},
 )
 
-func registerNatsQueueShutdown(lc fx.Lifecycle, queue interface{ Close() error }) {
+func registerNatsQueueShutdown(
+	lc fx.Lifecycle,
+	queue interface {
+		CloseContext(context.Context) error
+	},
+) {
 	lc.Append(fx.Hook{
-		OnStop: func(context.Context) error {
-			return queue.Close()
+		OnStop: func(ctx context.Context) error {
+			return queue.CloseContext(ctx)
 		},
 	})
 }

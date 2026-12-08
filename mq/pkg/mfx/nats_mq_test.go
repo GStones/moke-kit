@@ -21,7 +21,7 @@ type testNatsQueueCloser struct {
 	err    error
 }
 
-func (c *testNatsQueueCloser) Close() error {
+func (c *testNatsQueueCloser) CloseContext(context.Context) error {
 	c.called = true
 	return c.err
 }
