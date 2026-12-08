@@ -40,16 +40,13 @@ func (mr *MongoResult) init(
 	}
 
 	cOptions := options.Client().ApplyURI(n.DatabaseURL)
+	if cOptions.Auth == nil && (n.DatabaseUser != "" || n.DatabasePassword != "") {
+		cOptions.Auth = &options.Credential{}
+	}
 	if n.DatabaseUser != "" {
-		if cOptions.Auth == nil {
-			cOptions.Auth = &options.Credential{}
-		}
 		cOptions.Auth.Username = n.DatabaseUser
 	}
 	if n.DatabasePassword != "" {
-		if cOptions.Auth == nil {
-			cOptions.Auth = &options.Credential{}
-		}
 		cOptions.Auth.Password = n.DatabasePassword
 	}
 	l.Info("Connecting mongodb", zap.String("url", utility.RedactURL(n.DatabaseURL)))

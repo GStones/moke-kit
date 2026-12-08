@@ -43,22 +43,24 @@ func (mr *GormResult) init(
 ) error {
 	if dialector == nil {
 		return ErrGormDialectorRequired
-	} else if db, err := gorm.Open(dialector, &gorm.Config{}); err != nil {
-		return err
-	} else {
-		logger.Info("open gorm driver", zap.String("dialector", dialector.Name()))
-		mr.GormDB = db
-		lc.Append(fx.Hook{
-			OnStop: func(ctx context.Context) error {
-				logger.Info("close gorm driver", zap.String("dialector", dialector.Name()))
-				sqlDB, err := db.DB()
-				if err != nil {
-					return err
-				}
-				return sqlDB.Close()
-			},
-		})
 	}
+	db, err := gorm.Open(dialector, &gorm.Config{})
+	if err != nil {
+		return err
+	}
+
+	logger.Info("open gorm driver", zap.String("dialector", dialector.Name()))
+	mr.GormDB = db
+	lc.Append(fx.Hook{
+		OnStop: func(ctx context.Context) error {
+			logger.Info("close gorm driver", zap.String("dialector", dialector.Name()))
+			sqlDB, err := db.DB()
+			if err != nil {
+				return err
+			}
+			return sqlDB.Close()
+		},
+	})
 	return nil
 }
 
