@@ -76,21 +76,21 @@ func (sb *ServiceBinder) Bind(l *zap.Logger, lc fx.Lifecycle) error {
 	if err := sb.checkSecurityConfig(l); err != nil {
 		return err
 	}
-	if hooks, err := bind(
+	hooks, err := bind(
 		l,
 		sb.bindGrpcServices,
 		sb.bindGatewayServices,
 		sb.bindZinxServices,
 		sb.otelProvider,
-	); err != nil {
+	)
+	if err != nil {
 		return err
-	} else {
-		if len(sb.GrpcServices) > 0 || len(sb.GatewayServices) > 0 {
-			connectionMuxHook(lc, sb.ConnectionMux)
-		}
-		for _, h := range hooks {
-			h(lc)
-		}
+	}
+	if len(sb.GrpcServices) > 0 || len(sb.GatewayServices) > 0 {
+		connectionMuxHook(lc, sb.ConnectionMux)
+	}
+	for _, h := range hooks {
+		h(lc)
 	}
 	return nil
 }
@@ -142,28 +142,30 @@ func (sb *ServiceBinder) bindGrpcServices(l *zap.Logger) (hooks []LifecycleHook,
 	if len(sb.GrpcServices) == 0 {
 		return nil, nil
 	}
-	if listener, e := sb.ConnectionMux.GrpcListener(); e != nil {
-		err = e
-	} else if grpcServer, e := srpc.NewGrpcServer(
+
+	listener, err := sb.ConnectionMux.GrpcListener()
+	if err != nil {
+		return nil, err
+	}
+	grpcServer, err := srpc.NewGrpcServer(
 		l,
 		listener,
 		sb.AuthMiddleware,
 		sb.Deployment,
 		sb.RateLimit,
-	); e != nil {
-		err = e
-	} else {
-		for _, s := range sb.GrpcServices {
-			if e := s.RegisterWithGrpcServer(grpcServer); e != nil {
-				err = e
-			}
-		}
-		for k, v := range grpcServer.GrpcServer().GetServiceInfo() {
-			l.Info("register grpc service", zap.String("service", k), zap.Any("info", v.Metadata))
-		}
-		hooks = append(hooks, makeServerHook(grpcServer))
+	)
+	if err != nil {
+		return nil, err
 	}
-	return
+	for _, s := range sb.GrpcServices {
+		if e := s.RegisterWithGrpcServer(grpcServer); e != nil {
+			err = e
+		}
+	}
+	for k, v := range grpcServer.GrpcServer().GetServiceInfo() {
+		l.Info("register grpc service", zap.String("service", k), zap.Any("info", v.Metadata))
+	}
+	return []LifecycleHook{makeServerHook(grpcServer)}, err
 }
 
 func (sb *ServiceBinder) bindZinxServices(
@@ -172,7 +174,8 @@ func (sb *ServiceBinder) bindZinxServices(
 	if len(sb.ZinxServices) == 0 {
 		return nil, nil
 	}
-	if zinxServer, err := zinx.NewZinxServer(
+
+	zinxServer, err := zinx.NewZinxServer(
 		l,
 		sb.SettingsParams,
 		sb.SecuritySettingsParams,
@@ -180,17 +183,16 @@ func (sb *ServiceBinder) bindZinxServices(
 		sb.Version,
 		sb.Deployment,
 		sb.RateLimit,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
-	} else {
-		for _, s := range sb.ZinxServices {
-			s.RegisterWithServer(zinxServer)
-		}
-		l.Info("register zinx service", zap.String("service", zinxServer.ZinxServer().ServerName()))
-		hooks = append(hooks, makeServerHook(zinxServer))
 	}
 
-	return
+	for _, s := range sb.ZinxServices {
+		s.RegisterWithServer(zinxServer)
+	}
+	l.Info("register zinx service", zap.String("service", zinxServer.ZinxServer().ServerName()))
+	return []LifecycleHook{makeServerHook(zinxServer)}, nil
 }
 
 func (sb *ServiceBinder) bindGatewayServices(
@@ -199,9 +201,12 @@ func (sb *ServiceBinder) bindGatewayServices(
 	if len(sb.GatewayServices) == 0 {
 		return nil, nil
 	}
-	if hLis, e := sb.ConnectionMux.HTTPListener(); e != nil {
-		err = e
-	} else if gatewayServer, err := srpc.NewGatewayServer(
+
+	hLis, err := sb.ConnectionMux.HTTPListener()
+	if err != nil {
+		return nil, err
+	}
+	gatewayServer, err := srpc.NewGatewayServer(
 		l,
 		hLis,
 		srpc.GatewaySecurity{
@@ -213,19 +218,17 @@ func (sb *ServiceBinder) bindGatewayServices(
 			ServerName:   sb.ServerName,
 		},
 		sb.CorsAllowOrigins,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
-	} else {
-		for _, s := range sb.GatewayServices {
-			err := s.RegisterWithGatewayServer(gatewayServer)
-			if err != nil {
-				return nil, err
-			}
-		}
-		l.Info("register gateway service", zap.String("service", gatewayServer.Endpoint()))
-		hooks = append(hooks, makeServerHook(gatewayServer))
 	}
-	return
+	for _, s := range sb.GatewayServices {
+		if err := s.RegisterWithGatewayServer(gatewayServer); err != nil {
+			return nil, err
+		}
+	}
+	l.Info("register gateway service", zap.String("service", gatewayServer.Endpoint()))
+	return []LifecycleHook{makeServerHook(gatewayServer)}, nil
 }
 
 func makeServerHook(s siface.IServer) LifecycleHook {
@@ -257,12 +260,11 @@ func bind(
 	fs ...BinderFunc,
 ) (hs []LifecycleHook, err error) {
 	for _, f := range fs {
-		if gs, e := f(l); e != nil {
-			err = e
-			break
-		} else {
-			hs = append(hs, gs...)
+		gs, err := f(l)
+		if err != nil {
+			return hs, err
 		}
+		hs = append(hs, gs...)
 	}
-	return
+	return hs, nil
 }
