@@ -26,6 +26,7 @@ type MessageQueue struct {
 	subscribe message.Subscriber
 	publisher message.Publisher
 	conn      *nats.Conn
+	subConn   *nats.Conn
 	closeOnce sync.Once
 	closeDone chan struct{}
 	closeErr  error
@@ -34,53 +35,62 @@ type MessageQueue struct {
 	closing            bool
 	nextSubscriptionID uint64
 	subscriptions      map[uint64]context.CancelFunc
+	subscribeSetup     sync.WaitGroup
 	handlers           sync.WaitGroup
 }
 
 func NewMessageQueue(logger *zap.Logger, address string) (*MessageQueue, error) {
-	if u, err := url.Parse(address); err != nil {
+	u, err := url.Parse(address)
+	if err != nil {
 		return nil, err
-	} else if conn, err := nats.Connect(
+	}
+	conn, err := nats.Connect(
 		u.String(),
 		nats.RetryOnFailedConnect(true),
 		nats.ReconnectWait(1*time.Second),
 		nats.Timeout(30*time.Second),
-	); err != nil {
+	)
+	if err != nil {
 		return nil, err
-	} else {
-		mq := &MessageQueue{logger: logger, conn: conn}
-		if err := mq.newSubscribe(conn); err != nil {
-			conn.Close()
-			return nil, err
-		}
-		if err := mq.newPublisher(conn); err != nil {
-			closeErr := mq.subscribe.Close()
-			conn.Close()
-			return nil, errors.Join(err, closeErr)
-		}
-		return mq, nil
 	}
+	pubConn := conn
+	subConn, err := nats.Connect(
+		u.String(),
+		nats.RetryOnFailedConnect(true),
+		nats.ReconnectWait(1*time.Second),
+		nats.Timeout(30*time.Second),
+	)
+	if err != nil {
+		pubConn.Close()
+		return nil, err
+	}
+
+	mq := &MessageQueue{logger: logger, conn: pubConn, subConn: subConn}
+	if err := mq.newSubscribe(subConn); err != nil {
+		subConn.Close()
+		pubConn.Close()
+		return nil, err
+	}
+	if err := mq.newPublisher(pubConn); err != nil {
+		closeErr := mq.subscribe.Close()
+		subConn.Close()
+		pubConn.Close()
+		return nil, errors.Join(err, closeErr)
+	}
+	return mq, nil
 }
 
-// Close drains the subscriber before closing the publisher and shared NATS connection.
+// Close drains the subscriber before closing the publisher connection.
 func (m *MessageQueue) Close() error {
 	return m.CloseContext(context.Background())
 }
 
-// CloseContext closes the queue, forcing the connection closed if ctx expires first.
+// CloseContext closes the queue, forcing the connections closed if ctx expires first.
 func (m *MessageQueue) CloseContext(ctx context.Context) error {
 	m.closeOnce.Do(func() {
 		m.lifecycleMu.Lock()
 		m.closing = true
-		cancels := make([]context.CancelFunc, 0, len(m.subscriptions))
-		for _, cancel := range m.subscriptions {
-			cancels = append(cancels, cancel)
-		}
 		m.lifecycleMu.Unlock()
-
-		for _, cancel := range cancels {
-			cancel()
-		}
 
 		m.closeDone = make(chan struct{})
 		go func() {
@@ -93,6 +103,10 @@ func (m *MessageQueue) CloseContext(ctx context.Context) error {
 	case <-m.closeDone:
 		return m.closeErr
 	case <-ctx.Done():
+		m.cancelSubscriptions()
+		if m.subConn != nil {
+			m.subConn.Close()
+		}
 		if m.conn != nil {
 			m.conn.Close()
 		}
@@ -102,21 +116,51 @@ func (m *MessageQueue) CloseContext(ctx context.Context) error {
 
 func (m *MessageQueue) closeResources() error {
 	var errs []error
-	m.handlers.Wait()
-	if m.subscribe != nil {
+	m.subscribeSetup.Wait()
+	if m.subConn != nil {
+		status := m.subConn.StatusChanged(nats.CLOSED)
+		if err := m.subConn.Drain(); err != nil {
+			errs = append(errs, err)
+		} else {
+			for state := range status {
+				if state == nats.CLOSED {
+					break
+				}
+			}
+		}
+		m.subConn.RemoveStatusListener(status)
+	} else if m.subscribe != nil {
 		if err := m.subscribe.Close(); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	m.cancelSubscriptions()
+	m.handlers.Wait()
 	if m.publisher != nil {
 		if err := m.publisher.Close(); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	if m.subConn != nil {
+		m.subConn.Close()
+	}
 	if m.conn != nil {
 		m.conn.Close()
 	}
 	return errors.Join(errs...)
+}
+
+func (m *MessageQueue) cancelSubscriptions() {
+	m.lifecycleMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(m.subscriptions))
+	for _, cancel := range m.subscriptions {
+		cancels = append(cancels, cancel)
+	}
+	m.lifecycleMu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 func (m *MessageQueue) newSubscribe(conn *nats.Conn) error {
@@ -178,9 +222,14 @@ func (m *MessageQueue) Subscribe(
 	}
 	m.subscriptions[id] = cancel
 	m.handlers.Add(1)
+	m.subscribeSetup.Add(1)
 	m.lifecycleMu.Unlock()
 
 	msgChan, err := m.subscribe.Subscribe(subCtx, topic)
+	if err == nil && m.subConn != nil {
+		err = m.subConn.Flush()
+	}
+	m.subscribeSetup.Done()
 	if err != nil {
 		cancel()
 		m.lifecycleMu.Lock()
