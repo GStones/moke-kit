@@ -60,9 +60,19 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEMPLATE_DIR="$(cd "${SCRIPT_DIR}/../assets/template" && pwd)"
+MOKE_KIT_REPLACE="${MOKE_KIT_REPLACE:-$(cd "${SCRIPT_DIR}/../../../.." && pwd)}"
 
 if [[ ! -d "$TEMPLATE_DIR" ]]; then
   echo "error: template dir not found: $TEMPLATE_DIR" >&2
+  exit 1
+fi
+
+if ! command -v buf >/dev/null 2>&1; then
+  echo "error: buf is required to generate the game API; install buf and retry" >&2
+  exit 1
+fi
+if ! command -v go >/dev/null 2>&1; then
+  echo "error: Go is required to resolve and validate the generated project" >&2
   exit 1
 fi
 
@@ -108,41 +118,14 @@ echo "  buf_module:  $BUF_MODULE"
 
 cd "$OUT"
 
-# Generate APIs before go mod tidy — sources import api/gen.
-if command -v buf >/dev/null 2>&1; then
-  echo "→ buf dep update && buf generate"
-  buf dep update || true
-  buf generate
-else
-  echo "warn: buf not found; run 'buf generate' before go mod tidy / build" >&2
-fi
+# Generate APIs before go mod tidy — dependencies and plugins are pinned in the templates.
+echo "→ buf generate"
+buf generate
 
-if command -v go >/dev/null 2>&1; then
-  echo "→ go get deps + go mod tidy"
-  if [[ -n "${MOKE_KIT_REPLACE:-}" ]]; then
-    go mod edit -replace="github.com/gstones/moke-kit=${MOKE_KIT_REPLACE}"
-  fi
-  go get \
-    github.com/abiosoft/ishell@latest \
-    github.com/grpc-ecosystem/go-grpc-middleware/v2@latest \
-    github.com/redis/go-redis/v9@latest \
-    github.com/spf13/cobra@latest \
-    go.uber.org/fx@latest \
-    go.uber.org/zap@latest \
-    google.golang.org/grpc@latest \
-    google.golang.org/protobuf@latest \
-    github.com/gstones/zinx@latest \
-    google.golang.org/genproto/googleapis/api@latest
-  if [[ -n "${MOKE_KIT_REPLACE:-}" ]]; then
-    go mod edit -replace="github.com/gstones/moke-kit=${MOKE_KIT_REPLACE}"
-    go get github.com/gstones/moke-kit@v0.0.0
-  else
-    go get github.com/gstones/moke-kit@latest
-  fi
-  go mod tidy
-else
-  echo "warn: go not found; skip go mod tidy" >&2
-fi
+echo "→ go mod tidy"
+go mod edit -require="github.com/gstones/moke-kit@v0.0.0"
+go mod edit -replace="github.com/gstones/moke-kit=${MOKE_KIT_REPLACE}"
+go mod tidy
 
 cat <<EOF
 

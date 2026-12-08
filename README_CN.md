@@ -10,18 +10,23 @@
 
 ## 快速开始
 
-任意支持 [Agent Skills](https://agentskills.io) 的 AI 编程助手均可（Cursor、Claude Code、Codex、Windsurf 等）：
+直接用统一 CLI 创建项目：
 
-1. 在 AI 工具中打开本仓库。
-2. 让它创建游戏，例如：
-   - *基于 moke-kit 创建一个 game*
-   - *使用 create-game skill*
-   - `/create-game`（若工具支持 Skill 斜杠命令）
-3. 提供 Go module 路径和服务名（例如 `github.com/example/arena`、`arena`）。
+```bash
+go run ./cmd/moke new --name arena --module github.com/example/arena --preset game --dir ../arena
+```
 
-[`create-game`](./.agents/skills/create-game/SKILL.md) Skill 会脚手架、拉起本地 Redis/Mongo/NATS，并启动服务。
+可选预设：
 
-本机需具备：Go（见 [`go.mod`](./go.mod)）、[Docker](https://docs.docker.com/get-docker/)、[buf](https://buf.build/docs/installation)。
+| 预设 | 内容 |
+| --- | --- |
+| `game`（默认） | 游戏服务、数据库与消息队列模块、生成 API 代码 |
+| `core` | 精简 Fx 应用 |
+| `local-worker` | 使用进程内消息队列的 worker |
+
+也可以用自然语言让支持 [Agent Skills](https://agentskills.io) 的 AI 编程助手创建项目，例如：“用 moke-kit 创建一个名为 arena 的回合制游戏服务，并使用本地 worker。”仓库中的 [`create-game`](./.agents/skills/create-game/SKILL.md) Skill 只收集项目层面的选择，并调用同一个 CLI。生成项目会通过本地 `replace` 使用当前 moke-kit checkout；迁移到已发布版本或其他机器时，请移除或更新该配置。
+
+本机需具备 Go（见 [`go.mod`](./go.mod)）；`game` 预设还需要 [buf](https://buf.build/docs/installation)。只有选择运行游戏的本地基础设施时才需要 Docker。
 
 ## 模块一览
 

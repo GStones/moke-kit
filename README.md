@@ -10,18 +10,23 @@ Go toolkit for assembling game / microservice backends (gRPC, HTTP gateway, TCP,
 
 ## Quick start
 
-Use any AI coding agent that supports [Agent Skills](https://agentskills.io) (Cursor, Claude Code, Codex, Windsurf, …):
+Create a project directly with the shared CLI:
 
-1. Open this repository in your AI tool.
-2. Ask it to create a game, for example:
-   - *create a game based on moke-kit*
-   - *use the create-game skill*
-   - `/create-game` (if your tool supports skill slash commands)
-3. Give a Go module path and service name (e.g. `github.com/example/arena`, `arena`).
+```bash
+go run ./cmd/moke new --name arena --module github.com/example/arena --preset game --dir ../arena
+```
 
-The [`create-game`](./.agents/skills/create-game/SKILL.md) skill scaffolds the game, starts local Redis/Mongo/NATS, and runs the service.
+Available presets:
 
-Needs on the machine: Go (see [`go.mod`](./go.mod)), [Docker](https://docs.docker.com/get-docker/), [buf](https://buf.build/docs/installation).
+| Preset | Includes |
+| --- | --- |
+| `game` (default) | Game service, database and messaging modules, generated API code |
+| `core` | Minimal Fx application |
+| `local-worker` | Worker using the in-process message queue |
+
+Or ask an AI coding agent that supports [Agent Skills](https://agentskills.io) in plain language, for example: “Create a turn-based game service called arena with a local worker.” The [`create-game`](./.agents/skills/create-game/SKILL.md) skill gathers only project-level choices and invokes the same CLI. Generated projects use a local `replace` to this checkout; remove or update it when moving to a released moke-kit version.
+
+Needs on the machine: Go (see [`go.mod`](./go.mod)); the `game` preset also needs [buf](https://buf.build/docs/installation). Docker is only needed when you choose to run the generated game's local infrastructure.
 
 ## What you get
 
